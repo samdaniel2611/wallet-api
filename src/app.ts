@@ -1,6 +1,6 @@
 import express from "express";
 import type { Request, Response, NextFunction } from "express";
-import type Database from "better-sqlite3";
+import type { Db } from "./db";
 import { createAccount, deposit, getBalance, transfer, WalletError } from "./wallet";
 import type { WalletErrorCode } from "./wallet";
 
@@ -11,7 +11,7 @@ const STATUS: Record<WalletErrorCode, number> = {
   INSUFFICIENT_FUNDS: 422,
 };
 
-export function createApp(db: Database.Database) {
+export function createApp(db: Db) {
   const app = express();
   app.use(express.json());
 

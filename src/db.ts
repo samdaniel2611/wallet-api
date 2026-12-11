@@ -1,8 +1,10 @@
-import Database from "better-sqlite3";
+import { DatabaseSync } from "node:sqlite";
 
-export function openDb(path = "wallet.db") {
-  const db = new Database(path);
-  db.pragma("journal_mode = WAL");
+export type Db = DatabaseSync;
+
+export function openDb(path = "wallet.db"): Db {
+  const db = new DatabaseSync(path);
+  db.exec("PRAGMA journal_mode = WAL");
   db.exec(`
     CREATE TABLE IF NOT EXISTS accounts (
       id TEXT PRIMARY KEY,

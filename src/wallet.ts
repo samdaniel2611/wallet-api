@@ -1,7 +1,5 @@
 import { randomUUID } from "node:crypto";
-import type Database from "better-sqlite3";
-
-type Db = Database.Database;
+import type { Db } from "./db";
 
 export type WalletErrorCode =
   | "INVALID_AMOUNT"
@@ -23,6 +21,19 @@ function checkAmount(amount: unknown): asserts amount is number {
   }
 }
 
+// Runs fn inside one transaction: everything commits together, or nothing does.
+function inTransaction<T>(db: Db, fn: () => T): T {
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    const result = fn();
+    db.exec("COMMIT");
+    return result;
+  } catch (err) {
+    db.exec("ROLLBACK");
+    throw err;
+  }
+}
+
 export function createAccount(db: Db) {
   const id = randomUUID();
   db.prepare("INSERT INTO accounts (id) VALUES (?)").run(id);
@@ -32,7 +43,7 @@ export function createAccount(db: Db) {
 export function getBalance(db: Db, id: string): number {
   const row = db
     .prepare("SELECT balance_paise FROM accounts WHERE id = ?")
-    .get(id) as { balance_paise: number } | undefined;
+    .get(id) as unknown as { balance_paise: number } | undefined;
   if (!row) throw new WalletError("NOT_FOUND", `Account ${id} not found`);
   return row.balance_paise;
 }
@@ -42,7 +53,9 @@ export function deposit(db: Db, id: string, amount: unknown) {
   const result = db
     .prepare("UPDATE accounts SET balance_paise = balance_paise + ? WHERE id = ?")
     .run(amount, id);
-  if (result.changes === 0) throw new WalletError("NOT_FOUND", `Account ${id} not found`);
+  if (Number(result.changes) === 0) {
+    throw new WalletError("NOT_FOUND", `Account ${id} not found`);
+  }
   return { id, balance_paise: getBalance(db, id) };
 }
 
@@ -52,14 +65,14 @@ export function transfer(db: Db, from: string, to: string, amount: unknown) {
     throw new WalletError("SAME_ACCOUNT", "Cannot transfer to the same account");
   }
 
-  const run = db.transaction(() => {
+  inTransaction(db, () => {
     const debit = db
       .prepare(
         "UPDATE accounts SET balance_paise = balance_paise - ? WHERE id = ? AND balance_paise >= ?"
       )
       .run(amount, from, amount);
 
-    if (debit.changes === 0) {
+    if (Number(debit.changes) === 0) {
       // Either the account is missing or it lacks funds. Find out which.
       getBalance(db, from); // throws NOT_FOUND if missing
       throw new WalletError("INSUFFICIENT_FUNDS", "Insufficient funds");
@@ -69,13 +82,14 @@ export function transfer(db: Db, from: string, to: string, amount: unknown) {
       .prepare("UPDATE accounts SET balance_paise = balance_paise + ? WHERE id = ?")
       .run(amount, to);
 
-    if (credit.changes === 0) {
-      // Throwing here rolls back the debit above.
+    if (Number(credit.changes) === 0) {
+      // Throwing here triggers ROLLBACK, which undoes the debit above.
       throw new WalletError("NOT_FOUND", `Account ${to} not found`);
     }
   });
 
-  run();
-  return { from: { id: from, balance_paise: getBalance(db, from) },
-           to: { id: to, balance_paise: getBalance(db, to) } };
+  return {
+    from: { id: from, balance_paise: getBalance(db, from) },
+    to: { id: to, balance_paise: getBalance(db, to) },
+  };
 }

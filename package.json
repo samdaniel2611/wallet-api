@@ -11,11 +11,9 @@
   "license": "ISC",
   "description": "",
   "dependencies": {
-    "better-sqlite3": "^13.2.0",
     "express": "^5.3.0"
   },
   "devDependencies": {
-    "@types/better-sqlite3": "^9.6.0",
     "@types/express": "^5.0.6",
     "@types/node": "^26.6.12",
     "@types/supertest": "^7.2.1",
